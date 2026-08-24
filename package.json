@@ -1,6 +1,6 @@
 {
     "name": "use-swipe-to-close",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "React hook for native-like swipe-to-close bottom sheets and modals",
     "main": "dist/index.js",
     "module": "dist/index.esm.js",
