@@ -1,0 +1,44 @@
+{
+    "name": "use-swipe-to-close",
+    "version": "1.0.0",
+    "description": "React hook for native-like swipe-to-close bottom sheets and modals",
+    "main": "dist/index.js",
+    "module": "dist/index.esm.js",
+    "types": "dist/index.d.ts",
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "rollup -c",
+        "prepublishOnly": "npm run build"
+    },
+    "peerDependencies": {
+        "react": ">=16.8.0"
+    },
+    "devDependencies": {
+        "@rollup/plugin-typescript": "^11.1.6",
+        "@types/react": "^18.2.0",
+        "rollup": "^4.9.0",
+        "tslib": "^2.8.1",
+        "typescript": "^5.3.0"
+    },
+    "keywords": [
+        "react",
+        "hook",
+        "swipe",
+        "bottom-sheet",
+        "modal",
+        "touch",
+        "gesture"
+    ],
+    "author": "Alexander",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/your-username/use-swipe-to-close.git"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "type": "module"
+}
