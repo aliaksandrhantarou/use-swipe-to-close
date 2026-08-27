@@ -1,5 +1,5 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
-import { UseSwipeToCloseOptions, UseSwipeToCloseReturn } from './types';
+import { useCallback, useRef, useEffect } from 'react';
+import type { UseSwipeToCloseOptions, UseSwipeToCloseReturn } from './types';
 
 const OPEN_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const CLOSE_EASING = 'cubic-bezier(0.4, 0.0, 0.2, 1)';
@@ -42,6 +42,10 @@ export function useSwipeToClose({
     const isControllingScroll = useRef(false);
     const activeTouchId = useRef<number | null>(null);
 
+    const rafIdRef = useRef<number | null>(null);
+    const pendingTranslateYRef = useRef<number>(0);
+    const isRafScheduledRef = useRef(false);
+
     const isMobileNow = useCallback(() => {
         if (typeof window === 'undefined') return false;
         const hasTouch =
@@ -58,6 +62,35 @@ export function useSwipeToClose({
         }
         return contentRef.current;
     }, [contentSelector]);
+
+    const cancelPendingRaf = useCallback(() => {
+        if (rafIdRef.current !== null) {
+            cancelAnimationFrame(rafIdRef.current);
+            rafIdRef.current = null;
+        }
+        isRafScheduledRef.current = false;
+    }, []);
+
+    const applyPendingTransform = useCallback(() => {
+        const sheet = sheetRef.current;
+        if (sheet) {
+            sheet.style.transform = `translateY(${pendingTranslateYRef.current}px)`;
+        }
+        rafIdRef.current = null;
+        isRafScheduledRef.current = false;
+    }, []);
+
+    const scheduleSheetTransformUpdate = useCallback(
+        (translateY: number) => {
+            pendingTranslateYRef.current = translateY;
+
+            if (!isRafScheduledRef.current) {
+                isRafScheduledRef.current = true;
+                rafIdRef.current = requestAnimationFrame(applyPendingTransform);
+            }
+        },
+        [applyPendingTransform]
+    );
 
     const animateOpen = useCallback(() => {
         const sheet = sheetRef.current;
@@ -79,43 +112,49 @@ export function useSwipeToClose({
         };
     }, [isEnabled, isMobileNow]);
 
-    const animateToOpen = useCallback((startDelta?: number) => {
-        const sheet = sheetRef.current;
-        if (!sheet) return;
+    const animateToOpen = useCallback(
+        (startDelta?: number) => {
+            const sheet = sheetRef.current;
+            if (!sheet) return;
 
-        const actualStartDelta = startDelta !== undefined ? startDelta : initialSheetY.current;
-        const isMobile = isEnabled ? isMobileNow() : false;
+            const actualStartDelta = startDelta !== undefined ? startDelta : initialSheetY.current;
+            const isMobile = isEnabled ? isMobileNow() : false;
 
-        const keyframes: Keyframe[] = isMobile
-            ? [{ transform: `translateY(${actualStartDelta}px)` }, { transform: 'translateY(0)' }]
-            : [{ transform: `translateY(${actualStartDelta}px) scale(1)` }, { transform: 'translateY(0) scale(1)' }];
+            const keyframes: Keyframe[] = isMobile
+                ? [{ transform: `translateY(${actualStartDelta}px)` }, { transform: 'translateY(0)' }]
+                : [{ transform: `translateY(${actualStartDelta}px) scale(1)` }, { transform: 'translateY(0) scale(1)' }];
 
-        const anim = sheet.animate(keyframes, { duration: 300, easing: OPEN_EASING, fill: 'forwards' });
-        anim.onfinish = () => {
-            sheet.style.transform = '';
-            initialSheetY.current = 0;
-        };
-    }, [isEnabled, isMobileNow]);
+            const anim = sheet.animate(keyframes, { duration: 300, easing: OPEN_EASING, fill: 'forwards' });
+            anim.onfinish = () => {
+                sheet.style.transform = '';
+                initialSheetY.current = 0;
+            };
+        },
+        [isEnabled, isMobileNow]
+    );
 
-    const animateClose = useCallback((startDelta?: number) => {
-        const sheet = sheetRef.current;
-        if (!sheet) {
-            onCloseRef.current();
-            return;
-        }
+    const animateClose = useCallback(
+        (startDelta?: number) => {
+            const sheet = sheetRef.current;
+            if (!sheet) {
+                onCloseRef.current();
+                return;
+            }
 
-        const actualStartDelta = startDelta !== undefined ? startDelta : initialSheetY.current;
-        const isMobile = isEnabled ? isMobileNow() : false;
+            const actualStartDelta = startDelta !== undefined ? startDelta : initialSheetY.current;
+            const isMobile = isEnabled ? isMobileNow() : false;
 
-        const keyframes: Keyframe[] = isMobile
-            ? [{ transform: `translateY(${actualStartDelta}px)` }, { transform: 'translateY(100%)' }]
-            : [{ transform: `translateY(${actualStartDelta}px) scale(1)` }, { transform: 'translateY(100%) scale(0.9)' }];
+            const keyframes: Keyframe[] = isMobile
+                ? [{ transform: `translateY(${actualStartDelta}px)` }, { transform: 'translateY(100%)' }]
+                : [{ transform: `translateY(${actualStartDelta}px) scale(1)` }, { transform: 'translateY(100%) scale(0.9)' }];
 
-        const anim = sheet.animate(keyframes, { duration: 250, easing: CLOSE_EASING, fill: 'forwards' });
-        anim.onfinish = () => {
-            onCloseRef.current();
-        };
-    }, [isEnabled, isMobileNow]);
+            const anim = sheet.animate(keyframes, { duration: 250, easing: CLOSE_EASING, fill: 'forwards' });
+            anim.onfinish = () => {
+                onCloseRef.current();
+            };
+        },
+        [isEnabled, isMobileNow]
+    );
 
     const animateSnapBack = useCallback((startDelta?: number) => {
         const sheet = sheetRef.current;
@@ -151,6 +190,8 @@ export function useSwipeToClose({
             dragStartTime.current = Date.now();
             startScrollTop.current = content.scrollTop;
             isControllingScroll.current = false;
+
+            cancelPendingRaf();
 
             const animations = sheet.getAnimations();
             let currentY = 0;
@@ -202,7 +243,7 @@ export function useSwipeToClose({
                 const targetY = initialSheetY.current + deltaY;
 
                 if (targetY <= 0) {
-                    sheet.style.transform = 'translateY(0)';
+                    scheduleSheetTransformUpdate(0);
                     gestureIntent.current = 'content';
                     isControllingScroll.current = false;
 
@@ -211,7 +252,7 @@ export function useSwipeToClose({
                     initialSheetY.current = 0;
                     startScrollTop.current = content.scrollTop;
                 } else {
-                    sheet.style.transform = `translateY(${targetY}px)`;
+                    scheduleSheetTransformUpdate(targetY);
                 }
             } else if (gestureIntent.current === 'content') {
                 const currentScrollTop = content.scrollTop;
@@ -225,17 +266,17 @@ export function useSwipeToClose({
 
                     e.preventDefault();
                     const sheetDeltaY = currentY - dragStartY.current;
-                    sheet.style.transform = `translateY(${sheetDeltaY}px)`;
+                    scheduleSheetTransformUpdate(sheetDeltaY);
                 } else if (isControllingScroll.current && deltaY < 0) {
                     e.preventDefault();
                     const sheetDeltaY = currentY - dragStartY.current;
                     if (sheetDeltaY <= 0) {
-                        sheet.style.transform = 'translateY(0)';
+                        scheduleSheetTransformUpdate(0);
                         isControllingScroll.current = false;
                         dragStartY.current = currentY;
                         startScrollTop.current = content.scrollTop;
                     } else {
-                        sheet.style.transform = `translateY(${sheetDeltaY}px)`;
+                        scheduleSheetTransformUpdate(sheetDeltaY);
                     }
                 }
             }
@@ -249,6 +290,8 @@ export function useSwipeToClose({
             if (!touch) return;
 
             activeTouchId.current = null;
+
+            cancelPendingRaf();
 
             if (gestureIntent.current === 'sheet') {
                 const currentY = touch.clientY;
@@ -291,14 +334,26 @@ export function useSwipeToClose({
             sheet.removeEventListener('touchstart', onTouchStart);
             sheet.removeEventListener('touchmove', onTouchMove);
             sheet.removeEventListener('touchend', onTouchEnd);
+            cancelPendingRaf();
         };
-    }, [isOpen, isEnabled, isMobileNow, threshold, animateClose, animateSnapBack, animateToOpen, getContentElement]);
-
+    }, [
+        isOpen,
+        isEnabled,
+        isMobileNow,
+        threshold,
+        animateClose,
+        animateSnapBack,
+        animateToOpen,
+        getContentElement,
+        cancelPendingRaf,
+        scheduleSheetTransformUpdate,
+    ]);
     useEffect(() => {
         return () => {
+            cancelPendingRaf();
             sheetRef.current?.getAnimations().forEach((anim) => anim.cancel());
         };
-    }, []);
+    }, [cancelPendingRaf]);
 
     return { sheetRef, contentRef, animateOpen, animateClose };
 }
